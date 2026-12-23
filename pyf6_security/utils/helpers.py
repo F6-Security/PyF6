@@ -7,12 +7,12 @@ from typing import Union, Dict, Any
 from urllib.parse import urljoin
 
 try:
-    import pyaml
+    import yaml
 except Exception:
     pass
 
-from .exception import InputException, EmptyCredsError, BadProtocolError, EncryptionError
-from .const import CollectionConsts
+from ..exception import InputException, EmptyCredsError, BadProtocolError, EncryptionError
+from ..const import CollectionConsts
 
 
 class Validator(object):

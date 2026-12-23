@@ -1,8 +1,8 @@
 # PyF6
 
 
-[![Python](https://img.shields.io/badge/python-v3.6.8+-blue?logo=python)](https://python.org/downloads/release/python-368/)
-[![PyF6](https://img.shields.io/badge/pyf6-v0.7.11+-orange?)](https://github.com/F6-Integration/pyf6/releases/tag/0.7.11/)
+[![Python](https://img.shields.io/badge/python-v3.12+-blue?logo=python)](https://www.python.org/downloads/)
+[![PyPI](https://img.shields.io/pypi/v/pyf6-security?color=orange)](https://pypi.org/project/pyf6-security/)
 
 **PyF6** - Python library to communicate with **Products** (TI, DRP, ASM) via  **API**.
 
@@ -25,6 +25,7 @@
 * [Parsing](#parsing)
   * [Parse portion method](#parse-portion-method)
   * [Get IoCs method](#get-iocs-method)
+  * [DTO](#dto)
 * [Examples](#examples)
   * [Full version of program](#full-version-of-the-program)
   * [Mapper](#mapper)
@@ -57,18 +58,24 @@
 
 ## **Installation**
 
-Lib deps: **pyaml**, **requests**, **urllib3**, **dataclasses**.
+Requires **Python 3.12+**. Lib deps: **PyYAML**, **requests**, **urllib3**.
 
-PyF6 lib is available on [PyPI](https://pypi.org/project/pyf6/):
+PyF6 lib is available on [PyPI](https://pypi.org/project/pyf6-security/):
 
 ```
-pip install pyf6
+pip install pyf6-security
 ```
 
 Or use a Portal WHL archive. Replace `X.X.X` with the current lib version:
 
 ```
-pip install ./pyf6-X.X.X-py3-none-any.whl
+pip install ./pyf6_security-X.X.X-py3-none-any.whl
+```
+
+The package is imported as `pyf6_security`:
+
+```python
+from pyf6_security import TIPoller, DRPPoller, ASMPoller
 ```
 
 
@@ -90,12 +97,25 @@ If verify is set to `True`, requiring requests to verify the TLS certificate at 
 Put a path-like string to the custom TLS certificate if required.
 
 ```python
-from pyf6 import TIPoller, DRPPoller
+from pyf6_security import TIPoller, DRPPoller
 
 poller = TIPoller(username='example@gmail.com', api_key='API_KEY', api_url='API_URL')
 poller.set_proxies(
   {"https": 'proxy_protocol' + "://" + 'proxy_user' + ":" + 'proxy_password' + "@" + 'proxy_ip' + ":" + 'proxy_port'})
 poller.set_verify(True)
+```
+
+By default requests use Basic Authentication (username and API key). Token-based authentication is also supported — pass `auth_type='token'` and the key will be sent in the `X-API-KEY` header.
+
+**Note:** Token authentication (`auth_type='token'`) is intended for the **TI Feeds** token.
+
+```python
+poller = TIPoller(
+    username='example@gmail.com',
+    api_key='TI_FEEDS_TOKEN',
+    api_url='API_URL',
+    auth_type='token',
+)
 ```
 
 ### Collection mapping
@@ -152,6 +172,11 @@ generator = poller.create_update_generator(
 )
 ```
 
+Both generators accept extra parameters:
+
+- `apply_hunting_rules` – requests only the data that matches the hunting rules configured on the Portal.
+- `params` – a dict of additional request parameters for a specific collection. The available parameters of each collection are described in the corresponding DTOs (see [DTO](#dto)).
+
 Each portion (iterable object) presented as `Parser` class object. 
 You can get **raw data** (in JSON format) or **parsed portion** (Python dictionary format), 
 using its methods and attributes. 
@@ -172,14 +197,6 @@ of the feed, which you can save locally (refers to `create_update_generator()`).
 
 ```python
 sequpdate = portion.sequpdate
-```
-
-Attribute `result_id` of the generator-iterable object, gives you the **slice of data** that will exist for 5 minutes (`resultId`). 
-The lifetime is extended with each subsequent request. You shouldn't save it as it will be destroyed after the 
-iteration process is finished (refers to `create_search_generator()`). 
-
-```python
-result_id = portion.result_id
 ```
 
 Attribute `count` of the generator-iterable object, shows you the number of feeds left. This amount still in the queue. 
@@ -253,8 +270,8 @@ binary_file = poller.get_seq_update_dict(date='2024-01-01', collection='hi/threa
 Remember to close the session in **try…except…finally** block, or use poller with the context manager.
 
 ```python
-from pyf6 import TIPoller
-from pyf6.exception import InputException
+from pyf6_security import TIPoller
+from pyf6_security.exception import InputException
 
 ...
 
@@ -380,6 +397,38 @@ parsing_result = {
 }
 ```
 
+### DTO
+
+Besides key mapping, the library provides typed **DTOs** to build request parameters and parse the API response. Each collection has its own package in `pyf6_security.dtos.ti.<collection>` with two classes:
+
+- **Query DTO** (`*_Q_DTO`) – request parameters with validation.
+- **Response DTO** (`*_R_DTO`) – a typed representation of the response.
+
+```python
+from pyf6_security.dtos.ti.attacks.ddos import Attacks_Ddos_Q_DTO, Attacks_Ddos_R_DTO
+
+# Build and validate request parameters
+params = Attacks_Ddos_Q_DTO(limit=5000, df="2026-10-10").to_params()
+# -> {"limit": 5000, "seqUpdate": 0, "df": "2026-10-10"}
+
+# Parse the API response into a typed object
+response = Attacks_Ddos_R_DTO.from_dict(api_response)
+response.count                              # int
+response.items[0].evaluation.severity       # access to nested fields
+```
+
+**Query DTO — `to_params()` method** returns a dict of request parameters: `None` values are omitted, `datetime` is formatted as `%Y-%m-%dT%H:%M:%SZ`, `date` as `%Y-%m-%d`. Fields whose parameter name differs are mapped via `ALIASES`.
+
+**Response DTO — `from_dict(data)` method** builds an object from the API response: unknown keys are ignored, nested models are created automatically from field annotations, ISO 8601 date strings are parsed into `date`/`datetime` (empty or invalid values become `None`).
+
+**Field validation** is performed by descriptors:
+
+- `Bounded_Int` – integer with `gt` / `ge` / `lt` / `le` bounds;
+- `One_Of` – a value from a fixed set;
+- `Date_Or_None` – an optional date or datetime.
+
+When a constraint is violated, `InputException` is raised. For example, `Attacks_Ddos_Q_DTO(limit=6000)` raises an error because `limit` is bounded by `le=5000`.
+
 
 
 <br>
@@ -392,8 +441,8 @@ parsing_result = {
 
 ```python
 import logging
-from pyf6 import TIPoller
-from pyf6.exception import InputException, ConnectionException, ParserException
+from pyf6_security import TIPoller
+from pyf6_security.exception import InputException, ConnectionException, ParserException
 
 logging.basicConfig(level=logging.DEBUG, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 ...
@@ -612,8 +661,8 @@ Use the _Sequence update iteration_ method or _Result ID iteration_ method as a 
 To get the latest updates on each collection event, you should follow the next logic: 
 
 - **Sequence update logic** – 
-first you should reach `/api/v2/sequnce_list` endpoint with `date` and `collection` parameters (optional) >>> 
-`/api/v2/sequnce_list?date=2022-01-01&collection=apt/threat`.
+first you should reach `/api/v2/sequence_list` endpoint with `date` and `collection` parameters (optional) >>> 
+`/api/v2/sequence_list?date=2022-01-01&collection=apt/threat`.
 In the output response you will receive `seqUpdate` number, which you should use in the next request to collection `/updated` endpoint.
 Use the _Sequence update iteration_ method as a next step to retrieve all events.
 
@@ -700,10 +749,10 @@ Each collection has its own updated route like `/api/v2/apt/threat/updated`, so 
 
 To iterate over `/api/v2/apt/threat/updated` endpoint data, you need to collect this 
 field number (`"seqUpdate": 16172928022293`) right at the top level of the JSON response, 
-received from previous request or from `/sequnce_list` endpoint.
+received from previous request or from `/sequence_list` endpoint.
 
 ```console
-curl -X 'GET' 'https://<base URL>/api/v2/sequnce_list?date=2024-01-01&collection=apt/threat'
+curl -X 'GET' 'https://<base URL>/api/v2/sequence_list?date=2024-01-01&collection=apt/threat'
 ```
 
 Add gathered `seqUpdate` in the next request, using endpoint params.
@@ -879,16 +928,17 @@ curl -X 'GET' 'https://<base URL>/api/v2/apt/threat/updated?limit=500&seqUpdate=
 ### **Pack the package**
 
 ```
-python setup.py sdist
-python setup.py bdist_wheel
-python3 -m twine upload --repository pypi --verbose dist/*
+pip install build twine
+python -m build
+python -m twine check dist/*
+python -m twine upload --repository pypi dist/*
 ```
 
+Install from source (editable mode for development):
+
 ```
-pip install wheel
-python setup.py build
-python setup.py install
-python setup.py develop
+pip install .
+pip install -e .
 ```
 
 

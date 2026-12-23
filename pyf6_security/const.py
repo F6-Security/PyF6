@@ -8,7 +8,9 @@ This module contains consts.
 
 class TechnicalConsts(object):
     library_name = "pyf6"
-    library_version = "0.7.14"
+    library_version = "0.8.1"
+    # all modules log under the pre-split module name: clients configure and disable the library logs by it
+    logger_name = "pyf6_security.pyf6"
 
 
 class RequestConsts(object):
@@ -150,11 +152,11 @@ class CollectionConsts(object):
         "suspicious_ip/vpn"
     ]
 
-    IS_TAILORED_COLLECTIONS = [
+    IS_TAILORED_COLLECTIONS = [     #outdated
         "hi/threat",
         "apt/threat"
     ]
 
-    APPLY_HAS_EXPLOIT_COLLECTIONS = [
+    APPLY_HAS_EXPLOIT_COLLECTIONS = [   #outdated
         "osi/vulnerability"
     ]
